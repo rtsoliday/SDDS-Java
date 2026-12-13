@@ -10,6 +10,8 @@ import java.io.*;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -106,6 +108,7 @@ public class SDDS6ConformanceTest {
         edgePages();
         fieldLengthOverflow();
         nulInAsciiData();
+        partialBinaryRowCounts();
         damagedCounts();
         largePages();
         failedOpensClose();
@@ -407,6 +410,31 @@ public class SDDS6ConformanceTest {
         for (int v : values)
             b.putInt(v);
         return b.array();
+    }
+
+    /** EOF is clean only before the first byte of the next page's row count. */
+    static void partialBinaryRowCounts() throws IOException {
+        for (String endian : new String[] { "little", "big" }) {
+            ByteOrder order = endian.equals("little") ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN;
+            byte[] header = bytes("SDDS6\n&column name=state, type=enum, enum_values=\"0:OFF,1:ON\" &end\n"
+                    + "&data mode=binary, endian=" + endian + " &end\n");
+            byte[] first = ByteBuffer.allocate(8).order(order).putInt(1).putInt(1).array();
+            byte[] wide = ByteBuffer.allocate(16).order(order).putInt(Integer.MIN_VALUE).putLong(1).putInt(0).array();
+            for (int pages = 0; pages <= 1; pages++) {
+                byte[] prefix = pages == 0 ? header : concat(header, first);
+                String name = endian + " endian after " + pages + " complete pages";
+                equal(name + " clean EOF", pages, read(bytesFile(prefix)).pageCount());
+                equal(name + " complete extended count", pages + 1, read(bytesFile(concat(prefix, wide))).pageCount());
+                // Stop inside the four-byte count, after the marker, or inside the eight-byte extension.
+                for (int n = 1; n < 12; n++) {
+                    SDDSFile f = new SDDSFile(bytesFile(concat(prefix, Arrays.copyOf(wide, n))));
+                    String cut = name + ", " + n + " count bytes";
+                    check(cut + " rejected", !f.readFile());
+                    check(cut + " diagnostic", f.getErrors().contains("row count"));
+                    equal(cut + " retained pages", pages, f.pageCount());
+                }
+            }
+        }
     }
 
     /** A damaged count in a small file must not demand all that memory before any data is seen. */
@@ -1161,6 +1189,10 @@ public class SDDS6ConformanceTest {
 
     /** Page structures that are easy to get wrong. */
     static void edgePages() throws IOException {
+        String arrays = "SDDS1\n&array name=a, type=long &end\n&data mode=ascii &end\n1\n5\n";
+        equal("two array pages", 2, read(file(arrays + "1\n6\n")).pageCount());
+        check("blank array dimension is not EOF", !reads(arrays + "\n1\n6\n"));
+
         // Empty pages survive, including trailing ones, in every encoding.
         for (boolean binary : new boolean[] { false, true }) {
             String name = work.resolve("empty-" + binary + ".sdds").toString();
@@ -1648,15 +1680,18 @@ public class SDDS6ConformanceTest {
         check("second read: " + reused.getErrors(), reused.readFile());
         equal("native data", Long.valueOf(7), reused.getColumnValues(0, 1, false)[0]);
 
-        // XZ input stops as liblzma does.
+        // Both readers must verify all streams and return every complete page.
         Path xz = Paths.get("/usr/bin/xz");
         if (Files.isExecutable(xz)) {
             byte[] one = xzBytes(xz, "SDDS1\n&column name=a, type=long &end\n&data mode=ascii &end\n1\n1\n1\n2\n");
             byte[] two = xzBytes(xz, "1\n3\n");
-            xzAgreement("two streams", concat(one, two));
-            xzAgreement("trailing junk", concat(one, "junk".getBytes(StandardCharsets.ISO_8859_1)));
-            xzAgreement("no last byte", Arrays.copyOf(one, one.length - 1));
-            xzAgreement("no footer", Arrays.copyOf(one, one.length - 12));
+            xzAgreement("two streams", concat(one, two), "1\n2\n3\n");
+            xzAgreement("padded streams", concat(concat(one, new byte[8]), concat(two, new byte[4])), "1\n2\n3\n");
+            xzAgreement("partial padding", concat(one, new byte[1]), null);
+            xzAgreement("trailing junk", concat(one, "junk".getBytes(StandardCharsets.ISO_8859_1)), null);
+            xzAgreement("no last byte", Arrays.copyOf(one, one.length - 1), null);
+            xzAgreement("no footer", Arrays.copyOf(one, one.length - 12), null);
+            xzAgreement("short second stream", concat(one, Arrays.copyOf(two, two.length - 1)), null);
             StringBuilder many = new StringBuilder("SDDS1\n&column name=a, type=long &end\n&data mode=ascii &end\n");
             for (int page = 0; page < 200; page++) {
                 many.append("100\n");
@@ -1688,19 +1723,21 @@ public class SDDS6ConformanceTest {
         return b;
     }
 
-    static void xzAgreement(String what, byte[] content) throws Exception {
+    static void xzAgreement(String what, byte[] content, String expectedValues) throws Exception {
         String name = work.resolve("agree.sdds.xz").toString();
         Files.write(Paths.get(name), content);
         String c = run("sddscheck", name).output.trim();
         SDDSFile f = new SDDSFile(name);
         boolean java = f.readFile();
+        equal(what + " accepted", expectedValues != null, java);
         check(what + ": the readers disagree (Java " + java + ", C " + c + "; " + f.getErrors().trim() + ")", java == c.equals("ok"));
         if (java) {
             StringBuilder values = new StringBuilder();
             for (int page = 1; page <= f.pageCount(); page++)
                 for (Object v : f.getColumnValues(0, page, false))
                     values.append(v).append('\n');
-            equal(what + " values", run("sdds2stream", name, "-column=a").output, values.toString());
+            equal(what + " Java values", expectedValues, values.toString());
+            equal(what + " C values", expectedValues, run("sdds2stream", name, "-column=a").output);
         }
     }
 

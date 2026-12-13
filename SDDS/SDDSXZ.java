@@ -24,9 +24,9 @@ import java.util.zip.CRC32;
  * Pure Java support for the <code>.xz</code> and <code>.lzma</code> files that the
  * SDDS toolkit reads and writes through liblzma. Like <code>lzma_auto_decoder</code>,
  * input accepts both the XZ container and the legacy LZMA format, whatever the file
- * is called. As in the C library, reading stops at the end of the first stream, and
- * input that ends early simply ends the data, leaving the SDDS reader to judge what it
- * got. Like the C writer, output is always an XZ container with a CRC32 check.
+ * is called. XZ streams may be concatenated with four-byte units of zero padding.
+ * Each stream must have a complete index and footer. Like the C writer, output is
+ * always an XZ container with a CRC32 check.
  * The encoder favors simplicity over ratio: a greedy search over hash chains with a
  * 2 MiB dictionary.
  */
@@ -444,7 +444,7 @@ final class SDDSXZ {
         private int bufferPos, bufferEnd;
         private final byte[] one = new byte[1];
         private int streamFlags;
-        private boolean inBlock, finished, needProperties, needDictionaryReset;
+        private boolean inBlock, finished, truncated, needProperties, needDictionaryReset;
         private long blockCompressed, blockUncompressed;
         private int blockHeaderSize;
         private final ArrayList<long[]> records = new ArrayList<long[]>();
@@ -454,12 +454,13 @@ final class SDDSXZ {
 
         XZInput(InputStream in) throws IOException {
             this.in = in;
-            readStreamHeader();
+            readStreamHeader(readByte(in));
         }
 
-        private void readStreamHeader() throws IOException {
+        private void readStreamHeader(int first) throws IOException {
             byte[] header = new byte[12];
-            readFully(in, header, 0, 12);
+            header[0] = (byte) first;
+            readFully(in, header, 1, 11);
             for (int i = 0; i < 6; i++)
                 if (header[i] != HEADER_MAGIC[i])
                     throw new IOException("Not an XZ stream");
@@ -501,7 +502,17 @@ final class SDDSXZ {
                     throw new EOFException("Unexpected end of XZ stream");
                 if (size == 0) {
                     readIndexAndFooter();
-                    return false;
+                    // Only complete groups of four zero bytes may separate or follow streams.
+                    int first;
+                    while ((first = in.read()) == 0) {
+                        for (int i = 0; i < 3; i++)
+                            if (readByte(in) != 0)
+                                throw new IOException("Corrupt XZ stream padding");
+                    }
+                    if (first < 0)
+                        return false;
+                    readStreamHeader(first);
+                    continue;
                 }
                 int realSize = (size + 1) * 4;
                 byte[] header = new byte[realSize];
@@ -672,15 +683,17 @@ final class SDDSXZ {
             return n;
         }
 
-        /** Decode more data, treating the end of the input as the end of the data. */
+        /** Return complete pages from a short chunk before reporting the read failure. */
         private boolean fill() throws IOException {
             if (finished)
                 return false;
+            if (truncated)
+                throw new IOException("Truncated XZ block");
             try {
                 return fillChunk();
             } catch (EOFException e) {
-                finished = true;
-                return false;
+                // A compressed stream error is not an ordinary SDDS end of file.
+                throw new IOException("Truncated XZ stream", e);
             }
         }
 
@@ -726,9 +739,8 @@ final class SDDSXZ {
                     blockCompressed += compressedSize;
                     decoder.startRange(new ByteArrayInputStream(compressed, 0, available));
                     produced = decoder.decode(buffer, 0, uncompressedSize);
-                    if (available < compressedSize || decoder.inputEnded)
-                        finished = true;
-                    else if (produced != uncompressedSize)
+                    truncated = available < compressedSize || decoder.inputEnded;
+                    if (!truncated && produced != uncompressedSize)
                         throw new IOException("Corrupt LZMA2 data");
                 } else {
                     if (control > 2)
@@ -738,15 +750,17 @@ final class SDDSXZ {
                     int available = readAvailable(buffer, produced);
                     if (available < produced) {
                         produced = available;
-                        finished = true;
+                        truncated = true;
                     }
                     decoder.copyUncompressed(buffer, 0, produced);
                 }
+                if (produced == 0)
+                    throw new IOException("Truncated XZ block");
                 updateCheck(buffer, produced);
                 blockUncompressed += produced;
                 bufferPos = 0;
                 bufferEnd = produced;
-                return produced > 0;
+                return true;
             }
             return false;
         }

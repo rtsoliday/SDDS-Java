@@ -943,12 +943,16 @@ public class SDDSFile {
     /**
      * Read the row count of a binary page.
      *
-     * @return the count, or <code>-1</code> at the end of the data
+     * @return the count, or <code>-1</code> if no byte of a new count was read
+     * @throws IOException if a count or its 64-bit extension is incomplete
      */
     private long readBinaryRowCount() throws IOException {
         byte[] b = new byte[4];
-        if (readAvailable(b) != 4)
+        int countBytes = readAvailable(b);
+        if (countBytes == 0)
             return -1;
+        if (countBytes != b.length)
+            throw new IOException("Incomplete binary page row count");
         int rows32 = 0;
         for (int i = 0; i < 4; i++)
             rows32 = (rows32 << 8) | (b[bigEndian ? i : 3 - i] & 0xff);
@@ -959,8 +963,8 @@ public class SDDSFile {
         }
         /* The marker for a row count too large for 32 bits. */
         b = new byte[8];
-        if (readAvailable(b) != 8)
-            return -1;
+        if (readAvailable(b) != b.length)
+            throw new IOException("Incomplete 64-bit binary page row count");
         long rows = 0;
         for (int i = 0; i < 8; i++)
             rows = (rows << 8) | (b[bigEndian ? i : 7 - i] & 0xffL);
@@ -1204,7 +1208,7 @@ public class SDDSFile {
         for (int i = 0; i < arrayCount; i++) {
             String line = nextLine(dis);
             if ((line == null) || SDDSText.isBlank(line, 0)) {
-                if (i == 0)
+                if (i == 0 && line == null)
                     return false;
                 throw new IOException("Unable to read array--dimensions missing");
             }
