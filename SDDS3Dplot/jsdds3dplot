@@ -1,0 +1,10 @@
+#!/bin/sh
+# Find the development build, a colocated JAR, or the installed package.
+dir=$(CDPATH= cd -P "$(dirname "$0")" && pwd) || exit 1
+for jar in "$dir/SDDS3Dplot.jar" "$dir/../javalib/SDDS3Dplot.jar" "$dir/../share/sdds/SDDS3Dplot.jar"; do
+    if [ -r "$jar" ]; then
+        exec java -jar "$jar" "$@"
+    fi
+done
+echo "jsdds3dplot: SDDS3Dplot.jar was not found. Run make in SDDS-Java." >&2
+exit 1

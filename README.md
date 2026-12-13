@@ -13,6 +13,7 @@ A pure‑Java implementation of the **Self‑Describing Data Sets (SDDS)** file 
 * Plain, gzip (`.gz`) and XZ/LZMA (`.xz`, `.lzma`) files, chosen by file name as in the C library.
 * Handles unlimited numbers of pages (tables) per file.
 * `SDDSedit.jar` – Swing editor for visualising and editing SDDS files.
+* `SDDS3Dplot.jar` – interactive 3D plots, profiles, beam statistics and SDDS, image and GIF export.
 
 ---
 
@@ -30,7 +31,7 @@ A pure‑Java implementation of the **Self‑Describing Data Sets (SDDS)** file 
 $ git clone https://github.com/rtsoliday/SDDS-Java.git
 $ cd SDDS-Java
 
-# Compile the core library and SDDSedit
+# Compile the library, editor and 3D plotter
 $ make
 ```
 
@@ -40,6 +41,7 @@ Artifacts are written to the **`javalib/`** directory:
 | --- | --- |
 | `SDDS.jar` | Core SDDS library – add to your project’s class‑path. |
 | `SDDSedit.jar` | Stand‑alone GUI editor, which includes the library. |
+| `SDDS3Dplot.jar` | Stand-alone 3D plotter, which includes the library. |
 
 To rebuild from scratch run `make clean && make`.
 
@@ -145,11 +147,151 @@ The window follows a dark desktop theme where the toolkit reports one. Set `SDDS
 
 ---
 
+## jsdds3dplot
+
+Run `SDDS3Dplot/jsdds3dplot` from the checkout or `jsdds3dplot` after RPM installation.
+On any platform you can use `java -jar javalib/SDDS3Dplot.jar` with the same options.
+The JAR contains the SDDS reader and uses only the Java 11+ base and desktop modules.
+It needs no VisAD, Java 3D, OpenGL installation or external plotting command.
+
+```bash
+# Launch the built-in example, then open or drop an SDDS file
+SDDS3Dplot/jsdds3dplot
+
+# Display a grid from sddshist2d
+SDDS3Dplot/jsdds3dplot beam.h2d -grid=frequency
+
+# Map an optional fourth column to color
+SDDS3Dplot/jsdds3dplot particles.sdds -columns=x,y,energy,phase -mode=points
+
+# Export without opening a window
+SDDS3Dplot/jsdds3dplot -pipe=input -page=2 -output=surface.png -size=1200x850 < beam.h2d
+SDDS3Dplot/jsdds3dplot -demo -view=0,90 -palette=viridis -output=top.jpg
+```
+
+Use `-usage` to list the options. Pages start at 1. The plotter reads ASCII and binary SDDS
+files, including named gzip, XZ and LZMA files. Use `-pipe` or `-pipe=input` for uncompressed
+SDDS on standard input. Without an input file the viewer shows synthetic example data.
+
+* **Grid parameters.** `Variable1Name` and `Variable2Name` identify the X and Y variables.
+  For each variable the reader uses the parameters ending in `Minimum`, `Interval` and
+  `Dimension`. The second variable varies fastest. A file with only `NumberOfRows` and
+  `NumberOfColumns` as grid parameters uses zero-based row and column coordinates.
+  The number of samples must equal the product of the dimensions.
+* **XYZ columns.** The first three numeric columns supply X, Y and Z by default when there
+  is no grid metadata. Choose **XYZ columns** or use `-columns=X,Y,Z[,Color]` to override it.
+  Auto mode draws a surface for a complete rectangular grid of unique coordinate pairs,
+  regardless of row order. It draws other samples as points. For parameter grids select
+  the height and optional color columns with `-grid=Z[,Color]`.
+* **Values.** Coordinates use double precision. The viewer skips nonfinite samples and
+  excludes text, character and enum columns from numeric selectors. The reader loads the
+  file in memory. XYZ grid detection compares coordinates exactly.
+
+### Layouts and comparisons
+
+Choose **2D array**, **Matrix columns** or **Page sweep** in the Layout selector for
+the following additional formats. Use an explicit layout for ambiguous files.
+
+| Option | Input and axis order |
+| --- | --- |
+| `-array=Z[,X,Y]` | Numeric 2D array. Optional 1D coordinate arrays must match the first and second dimensions respectively. Use `-` for an index axis. |
+| `-matrix=X,HLine*` | Rows supply X samples. Each matched numeric column supplies one Y position, numbered from zero. Use `-` for row indices. Quote wildcards in the shell. |
+| `-pages=X,Time,Z` | Stack all pages with a numeric parameter on Y. Use `-` for one-based page numbers. All pages need identical X samples. |
+
+For a matrix, type a list of column names or patterns with `*` and `?` in the Z
+selector. For a page sweep select the parameter in Y. For a trajectory use
+XYZ columns in path order. Waterfalls draw one X trace per Y position.
+
+```bash
+SDDS3Dplot/jsdds3dplot scan.sdds -pages=x,Time,current -mode=waterfall
+SDDS3Dplot/jsdds3dplot camera.sdds '-matrix=Index,HLine*' -mode=heatmap
+SDDS3Dplot/jsdds3dplot field.sdds -array=field,x,y -mode=wireframe
+SDDS3Dplot/jsdds3dplot run1.h2d run2.h2d -grid=frequency -opacity=0.65
+```
+
+Open up to eight compatible files together. The first supplies the main palette,
+page sequence and analysis data. Comparisons use labeled tints and shared limits.
+They need matching field labels and units and either one page or the same page
+count. Each layer contributes its nearest visible face to the depth-ordered blend.
+
+### View and styling
+
+Drag to rotate, shift-drag to pan, scroll to zoom and double-click to reset.
+Heat maps and contour plots use a fixed top view. **Style** and **Apply settings**
+control logarithmic scales, contour levels, lighting, opacity, custom palette stops,
+titles, labels, font, annotation, export size and SDDS parameter text. Try
+`-colors=182044,0fa88b,f9de77` or `-parameters=Time,Current`. Contours are evenly
+spaced in displayed Z. Axis limits filter samples, color limits saturate the palette
+and log scales omit nonpositive values.
+
+```bash
+SDDS3Dplot/jsdds3dplot -demo -mode=surface -lighting -contours=20 -colorScale=log \
+    -view=45,30 -size=2400x1800 -output=beam.png
+```
+
+### Inspection and SDDS export
+
+Click for a sample on the primary plot. Click again for coordinate changes and
+Euclidean distance in raw XYZ units. Interpret that distance only for commensurate
+axes. Ctrl-drag for a region. The viewer takes the XY bounds of samples under the
+rectangle. A top view gives the most direct selection.
+
+**Inspect** shows profiles through the selected sample or the highest Z sample by
+default. **Save SDDS** writes the selected region or one profile with sample
+number, X, Y, Z, color, page and an interpolation flag. Sample and page numbers
+start at 1. Use `-sample=N` for an exact sample or `-probe=x,y` for the nearest
+sample in normalized XY. `-from=N` sets the starting point for distance measurement.
+
+```bash
+SDDS3Dplot/jsdds3dplot -demo -region=-1,1,-1,1 -probe=0,0 -stats \
+    -slice=x -export=profile.sdds
+```
+
+Statistics cover finite samples inside the selected XY bounds, independently of
+the camera or visual clipping. RMS and population standard deviation describe Z.
+Centroids and RMS widths weight each sample by positive Z without cell-area
+weighting or baseline subtraction. FWHM uses linear interpolation at half the
+profile maximum on either side of its highest sample. Missing crossings give
+`n/a`. Profiles match X or Y coordinates exactly.
+
+For scattered data, optional `-interpolate=64` estimates a 64 by 64 grid using
+inverse squared distance in normalized XY, including outside the convex hull.
+Coincident observations are averaged at a node. Interpolation changes the
+samples used for analysis and export. The viewer labels estimates. The limit
+is 512 samples per axis and 500 million sample-to-node distances.
+
+### Playback, presets and batch work
+
+The slider selects a page. **Play** uses the delay in milliseconds. **Reverse**
+changes direction and **Loop** restarts at the end. **Fixed scales** computes
+limits across pages. Set **Reload (s)** on the Style tab to a positive interval
+to watch file modification times. Failed reloads keep the last readable data.
+
+**Export image** uses the image dimensions on **Style** for PNG or JPEG. **Tools**
+also offers a capture at the current view size, animated GIF export, reusable
+presets and a shell command for the current plot. GIF output visits every page
+in the chosen direction. Use `-loop=off` for one pass. Presets contain settings,
+including field names and view, in UTF-8 key=value lines. They omit file names.
+Later command-line settings override earlier entries.
+
+```bash
+SDDS3Dplot/jsdds3dplot -demo -mode=heatmap -contours=12 -saveConfig=heat.plot -command
+SDDS3Dplot/jsdds3dplot -demo -config=heat.plot -fixed -fps=4 -output=pages.gif
+```
+
+Large plots use parallel projection and reduced detail while dragging.
+Files and plotted layers reside in memory. Export dimensions are limited to
+20 million pixels. The optional `-accelerate` launch flag requests the Java2D
+OpenGL pipeline for display where the JDK and graphics driver support it.
+The 3D geometry and depth buffer use the CPU.
+
+---
+
 ## Tests
 
 ```bash
-$ make test      # library conformance tests
-$ make test-gui  # SDDSedit tests, which need xvfb-run
+$ make test      # library and headless plotter tests
+$ make test-gui  # editor and plotter tests, which need xvfb-run
 ```
 
 `tests/fixtures/enums` is a copy of the fixtures shared by the C and C++ readers. When the SDDS toolkit is at `../SDDS/bin/Linux-x86_64` or in the directory named by `SDDS_BIN`, the tests also exchange files with the C programs in every encoding, in both directions. Otherwise those tests are skipped.
@@ -161,7 +303,8 @@ $ make test-gui  # SDDSedit tests, which need xvfb-run
 ```
 SDDS-Java/
 ├── SDDS/          # core library source
-├── SDDSedit/      # Swing GUI
+├── SDDSedit/      # Swing editor
+├── SDDS3Dplot/    # 3D plotter, renderer and launcher
 ├── tests/         # conformance tests
 ├── rpm/           # helper scripts/specs for building RPMs
 ├── javalib/       # build output (created by `make`)

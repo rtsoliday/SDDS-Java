@@ -10,17 +10,13 @@ exec ./rpmdev-setuptree
 exec cp -f SDDSJava.spec $env(HOME)/rpmbuild/SPECS/
 exec rm -rf $env(HOME)/rpmbuild/BUILD/$name
 exec mkdir $env(HOME)/rpmbuild/BUILD/$name
-set binFiles "../SDDSedit/jsddsEdit"
+set binFiles "../SDDSedit/jsddsEdit ../SDDS3Dplot/jsdds3dplot"
 foreach f $binFiles {
-  exec chmod a+rx $f
-  exec chmod a-w $f
-  exec cp -f $f $env(HOME)/rpmbuild/BUILD/${name}/
+  exec install -m 755 $f $env(HOME)/rpmbuild/BUILD/${name}/
 }
-set jarFiles "../javalib/SDDS.jar ../javalib/SDDSedit.jar"
+set jarFiles "../javalib/SDDS.jar ../javalib/SDDSedit.jar ../javalib/SDDS3Dplot.jar"
 foreach f $jarFiles {
-  exec chmod a+r $f
-  exec chmod a-wx $f
-  exec cp -f $f $env(HOME)/rpmbuild/BUILD/${name}/
+  exec install -m 644 $f $env(HOME)/rpmbuild/BUILD/${name}/
 }
 exec cp -f ../LICENSE $env(HOME)/rpmbuild/BUILD/${name}/
 cd $env(HOME)/rpmbuild/BUILD

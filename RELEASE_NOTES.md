@@ -20,10 +20,16 @@
 * **Info → Help** has an **Enum values** topic, as in the Qt editor.
 * `jsddsEdit` now passes a file name to the editor.
 
+### jsdds3dplot
+
+* New standalone Java 11 surface and scatter viewer for SDDS parameter grids and XYZ columns. The `jsdds3dplot` command supports files, `-pipe=input` and `-usage`. The earlier Java 3D and VisAD dependencies are no longer needed.
+* Adds bar, waterfall, trajectory, wireframe, heat map and contour views, multi-file overlays, page sweeps, 2D arrays, column matrices and optional inverse-distance interpolation.
+* Adds profiles, region and distance measurements, beam statistics and SDDS data export. Plot presets, reproducible commands, live refresh and animated GIF export complement the PNG and JPEG support.
+
 ### Requirements and packaging
 
 * Java 11 or newer. The jars now target Java 11 whichever JDK builds them.
-* The RPM and both jars now include `LICENSE`.
+* The RPM and all three jars now include `LICENSE`.
 * `rpm/build.tcl` now exits with an error when `rpmbuild` fails.
 * `java -jar SDDS.jar` was never able to run. The library jar no longer names a main class.
 

@@ -1,0 +1,4 @@
+Manifest-Version: 1.0
+Main-Class: SDDS.java.SDDS3Dplot.Plotter
+Implementation-Title: SDDS3Dplot
+Implementation-Version: 6.0
