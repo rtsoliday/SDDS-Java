@@ -76,14 +76,40 @@ public class ExampleWrite {
 }
 ```
 
-Running:
+From the source checkout after building the JARs, save the example as `ExampleWrite.java`. On Linux or macOS, run
 
 ```bash
 $ javac -classpath javalib/SDDS.jar ExampleWrite.java
 $ java  -classpath .:javalib/SDDS.jar ExampleWrite
 ```
 
+On Windows, open Command Prompt in the same directory. Use a semicolon to separate the classpath entries.
+
+```bat
+javac -classpath "javalib\SDDS.jar" ExampleWrite.java
+java -classpath ".;javalib\SDDS.jar" ExampleWrite
+```
+
 ---
+
+## Binary long double files on Windows and Apple silicon
+
+Java defaults to 16-byte storage for `longdouble`. When exchanging files with native tools, check the file layout first. For files that use 8-byte values, set `SDDS_LONGDOUBLE_64BITS=1` only for the process or session that handles them. This selects the storage format and does not add precision.
+
+On Windows, open a new Command Prompt in the folder containing the installed JARs. Replace the example path with your file and close the prompt when finished.
+
+```bat
+set "SDDS_LONGDOUBLE_64BITS=1"
+java -jar SDDSedit.jar "C:\data\legacy.sdds"
+```
+
+On Apple silicon, set the variable for one command.
+
+```sh
+SDDS_LONGDOUBLE_64BITS=1 jsddsEdit "legacy.sdds"
+```
+
+Leave the variable unset for 16-byte files. See the [Windows guide](https://www.aps.anl.gov/Accelerator-Operations-Physics/Software/installationGuide_WIN32#sdds-java) and [macOS guide](https://www.aps.anl.gov/Accelerator-Operations-Physics/Software/installationGuide_OSX#sdds-java).
 
 ## SDDS6 enums
 
@@ -133,7 +159,7 @@ $ java -jar javalib/SDDSedit.jar data.sdds
 `SDDSedit` is modeled on the Qt `sddseditor` in the SDDS toolkit: the same layout, menus, shortcuts and behavior, in pure Java. **Info → Help** (F1) has the full guide, and it is searchable.
 
 * **Panels.** Parameters, columns and arrays each have a panel that can be collapsed and resized. Parameters wrap into side-by-side groups, and column headers show each type and its units. The outline on the left summarizes the file and jumps to any definition.
-* **Editing.** A click edits a cell, and typing replaces its text. Ctrl-click, Shift-click and dragging select cells, disconnected ones too, and Esc clears the selection. Copy and paste use tab-separated text. Undo and redo cover cell edits and structural changes, but history does not cross a page change, and it keeps only what fits in about a quarter of Java's memory. Values are checked against their type.
+* **Editing.** A click edits a cell, and typing replaces its text. To select separate cells, use Command-click on macOS or Ctrl-click on Windows and Linux. Shift-click or drag to select a range. Press Esc to clear the selection. Copy and paste use tab-separated text. Undo and redo cover cell edits and structural changes, but history does not cross a page change, and it keeps only what fits in about a quarter of Java's memory. Values are checked against their type.
 * **Rows.** Sort, insert and delete rows, or use **Filter rows** to view only rows that pass an expression such as `x>0 && Status=="OK"`. This never changes the file. A numeric column with Time in its name can display as a local or UTC date.
 * **Formulas.** Fill Series, Apply Numerical Expression and Apply Text Formula work on the selected cells. Integers of up to 64 bits are computed exactly, and long double cells keep their digits through `+ - * /`.
 * **Arrays.** **Array viewer** opens a window with any two dimensions as the grid, sliders for the others, and an optional heatmap. Its edits share the main window's undo history.

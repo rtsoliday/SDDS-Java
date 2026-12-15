@@ -33,6 +33,12 @@
 * `rpm/build.tcl` now exits with an error when `rpmbuild` fails.
 * `java -jar SDDS.jar` was never able to run. The library jar no longer names a main class.
 
+### Platforms tested for 6.0
+
+* Linux x86_64 on 12 distributions and versions using OpenJDK 11, 17, 21 and 25. The installed packages passed C interoperability tests and both applications opened on a virtual display.
+* Windows x64 with JDK 17.0.2. Tests covered the installed applications, C interoperability with 8-byte long doubles, editing, plotting, and HDF5 and PNG export.
+* Apple silicon on macOS 26.6.2 with Oracle JDK 17.0.2. Tests covered C interoperability, native plotting and selected editor GUI operations.
+
 ### Known limits
 
 * `field_length` is shown and can be edited, but the library always writes 0.
@@ -41,4 +47,3 @@
 * HDF export depends on `sdds2hdf`, which cannot write some types, such as `longdouble` and `ulong64`. The editor then reports the failure and keeps any existing file.
 * In SDDS1 to SDDS5 headers, text containing `"` gains a backslash on every save. The C toolkit does the same, and SDDS6 headers do not.
 * The library's string setters store 0 for text that is not a number, and numeric setters wrap values out of range for the type. SDDSedit checks values first.
-* Only tested on Linux, with OpenJDK 11 and 17, on a virtual display.
