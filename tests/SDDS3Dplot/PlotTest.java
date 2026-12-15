@@ -121,8 +121,15 @@ public final class PlotTest {
     }
 
     static String run(Path work, byte[] input, boolean success, String... args) throws Exception {
+        return run(work, input, success, false, args);
+    }
+
+    static String run(Path work, byte[] input, boolean success, boolean noDisplay, String... args) throws Exception {
         List<String> cmd = new ArrayList<>(Arrays.asList(Path.of(System.getProperty("java.home"),
                 "bin", "java").toString(), "-jar", System.getProperty("plot.jar")));
+        // macOS uses Cocoa, so unsetting DISPLAY cannot simulate a missing display.
+        if (noDisplay && System.getProperty("os.name", "").startsWith("Mac"))
+            cmd.add(1, "-Djava.awt.headless=true");
         cmd.addAll(Arrays.asList(args));
         ProcessBuilder builder = new ProcessBuilder(cmd);
         builder.environment().remove("DISPLAY");
@@ -164,7 +171,7 @@ public final class PlotTest {
         run(work, null, false, gz.toString(), "-output=" + work.resolve("x.pdf"));
         run(work, null, false, gz.toString(), "-columns=label,time,heat", "-output=" + png);
         run(work, null, false, gz.toString(), "-output=" + png, "-size=999999x999999");
-        check("no display", run(work, null, false, gz.toString()).contains("display"));
+        check("no display", run(work, null, false, true, gz.toString()).contains("display"));
         Files.write(png, bytes);
         run(work, null, false, png.toString(), "-output=" + png);
         check("preserve input", Arrays.equals(bytes, Files.readAllBytes(png)));

@@ -24,6 +24,10 @@ import java.nio.charset.StandardCharsets;
  * round trips to exactly the same bytes.
  */
 final class SDDSText {
+    // Darwin scanf falls back to the last complete prefix ("inf" or "0")
+    // when the rest of an infinity or hexadecimal token is incomplete.
+    private static final boolean DARWIN_SCAN = System.getProperty("os.name", "").startsWith("Mac");
+
     private SDDSText() {
     }
 
@@ -330,8 +334,7 @@ final class SDDSText {
         if (s.regionMatches(true, i, "infinity", 0, 8))
             return s.substring(start, i + 8);
         if (s.regionMatches(true, i, "inf", 0, 3)) {
-            /* Having started on "infinity" the scan cannot back up to "inf". */
-            if (i + 3 < n && Character.toLowerCase(s.charAt(i + 3)) == 'i')
+            if (!DARWIN_SCAN && i + 3 < n && Character.toLowerCase(s.charAt(i + 3)) == 'i')
                 return null;
             return s.substring(start, i + 3);
         }
@@ -364,7 +367,7 @@ final class SDDSText {
                 }
                 return s.substring(start, j);
             }
-            return null;
+            return DARWIN_SCAN ? s.substring(start, i + 1) : null;
         }
         int digits = 0;
         while (i < n && s.charAt(i) >= '0' && s.charAt(i) <= '9') {

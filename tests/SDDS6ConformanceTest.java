@@ -85,9 +85,9 @@ public class SDDS6ConformanceTest {
         Files.createDirectories(work);
         String binDir = System.getenv("SDDS_BIN");
         Path defaultBin = tests.resolve("../../SDDS/bin/Linux-x86_64");
-        if (binDir != null)
+        if (binDir != null && !binDir.isEmpty())
             bin = Paths.get(binDir);
-        else if (Files.isDirectory(defaultBin))
+        else if (binDir == null && Files.isDirectory(defaultBin))
             bin = defaultBin;
 
         fixtures(tests.resolve("fixtures/enums"));
@@ -96,6 +96,7 @@ public class SDDS6ConformanceTest {
         namelist();
         setters();
         nonFiniteText();
+        floatingPrefixes();
         turkishLocale();
         readErrors();
         conversions();
@@ -120,7 +121,7 @@ public class SDDS6ConformanceTest {
             readerDetails();
             writerDetails();
         } else {
-            System.out.println("SKIP: C toolkit not found; set SDDS_BIN to run the interchange tests");
+            System.out.println("SKIP: C toolkit unavailable or disabled; set SDDS_BIN to run the interchange tests");
         }
         System.out.println(passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -866,6 +867,30 @@ public class SDDS6ConformanceTest {
         equal("the version read", 6, back.layoutVersion);
     }
 
+    static void floatingPrefixes() throws IOException {
+        boolean mac = System.getProperty("os.name", "").startsWith("Mac");
+        for (String type : new String[] { "float", "double", "longdouble" }) {
+            checkPrefix(type, "-InFiN", mac ? Double.NEGATIVE_INFINITY : null);
+            checkPrefix(type, "+infinit", mac ? Double.POSITIVE_INFINITY : null);
+            checkPrefix(type, "-0X", mac ? -0.0 : null);
+            checkPrefix(type, "0x", mac ? 0.0 : null);
+            checkPrefix(type, "-0x.8p2", -2.0);
+            checkPrefix(type, "Infinity", Double.POSITIVE_INFINITY);
+            checkPrefix(type, "in", null);
+            checkPrefix(type, "x", null);
+        }
+    }
+
+    static void checkPrefix(String type, String token, Double expected) throws IOException {
+        String header = "SDDS1\n&parameter name=p, type=" + type + " &end\n&data mode=ascii &end\n";
+        SDDSFile f = new SDDSFile(file(header + token + "\n"));
+        String label = type + " prefix " + token;
+        boolean ok = f.readFile();
+        equal(label, expected != null, ok);
+        if (ok && expected != null)
+            equal(label + " value", expected, ((Number) f.getParameterValue(0, 1, false)).doubleValue());
+    }
+
     static void longDouble() throws IOException {
         // One beyond double precision, so a double could not hold these bits.
         byte[] precise = new byte[16];
@@ -874,11 +899,21 @@ public class SDDS6ConformanceTest {
         precise[8] = (byte) 0xff;
         precise[9] = 0x3f;
         SDDSLongDouble v = SDDSLongDouble.fromBytes(precise, false);
-        check("keeps every bit", Arrays.equals(precise, v.toBytes(false)));
-        byte[] big = v.toBytes(true);
-        equal("big endian reverses the first twelve bytes", precise[0], big[11]);
-        equal("big endian sign and exponent", (byte) 0x3f, big[2]);
-        equal("big endian decode", v, SDDSLongDouble.fromBytes(big, true));
+        boolean legacy = SDDSLongDouble.storageBytes() == 8;
+        if (legacy) {
+            for (boolean big : new boolean[] { false, true }) {
+                byte[] bytes = ByteBuffer.allocate(8).order(big ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN)
+                        .putDouble(1.0).array();
+                check("legacy double encoding", Arrays.equals(bytes, v.toBytes(big)));
+                equal("legacy double decode", SDDSLongDouble.valueOf(1.0), SDDSLongDouble.fromBytes(bytes, big));
+            }
+        } else {
+            check("keeps every bit", Arrays.equals(precise, v.toBytes(false)));
+            byte[] big = v.toBytes(true);
+            equal("big endian reverses the first twelve bytes", precise[0], big[11]);
+            equal("big endian sign and exponent", (byte) 0x3f, big[2]);
+            equal("big endian decode", v, SDDSLongDouble.fromBytes(big, true));
+        }
         equal("text round trip", v, SDDSLongDouble.parse(v.toString()));
         equal("rounds to one", 1.0, v.doubleValue());
 
@@ -917,10 +952,11 @@ public class SDDS6ConformanceTest {
                 check("writes long doubles", f.writeFile());
                 SDDSFile b = read(work.resolve("ld.sdds").toString());
                 Object[] values = b.getColumnValues(0, 1, false);
-                equal("long double keeps precision, binary=" + binary + " little=" + little, v, values[2]);
+                SDDSLongDouble stored = binary && legacy ? SDDSLongDouble.valueOf(1.0) : v;
+                equal("long double precision, binary=" + binary + " little=" + little, stored, values[2]);
                 equal("long double", SDDSLongDouble.valueOf(1.5), values[0]);
                 equal("long double parameter", SDDSLongDouble.valueOf(2.5), b.getParameterValue(0, 1, false));
-                equal("long double array", v, b.getArrayValues(0, 1, false)[0]);
+                equal("long double array", stored, b.getArrayValues(0, 1, false)[0]);
             }
         }
     }
@@ -1860,10 +1896,27 @@ public class SDDS6ConformanceTest {
         for (boolean binary : new boolean[] { false, true }) {
             v.setMode(binary);
             check("write NaN", v.writeFile());
-            equal("C sees the NaN signs binary=" + binary, "-nan -nan\nnan nan\n",
-                    run("sdds2stream", path("nan.sdds"), "-column=d,f").output.replaceAll(" +", " ").replaceAll("(?m)^ ", ""));
-            SDDSFile b = read(path("nan.sdds"));
-            check("Java keeps the NaN sign binary=" + binary, Double.doubleToRawLongBits((Double) b.getColumnValues(0, 1, false)[0]) < 0);
+            // Darwin printf prints both signs as "nan". Check the actual bits
+            // after C reads the Java file and writes it back in binary.
+            String expected = System.getProperty("os.name", "").startsWith("Mac")
+                    ? "nan nan\nnan nan\n" : "-nan -nan\nnan nan\n";
+            Result text = run("sdds2stream", path("nan.sdds"), "-column=d,f");
+            equal("C NaN output binary=" + binary, 0, text.code);
+            equal("C NaN text binary=" + binary, expected, text.output.replaceAll(" +", " ").replaceAll("(?m)^ ", ""));
+            String converted = path(binary ? "nan-from-binary.sdds" : "nan-from-ascii.sdds");
+            Result convert = run("sddsconvert", path("nan.sdds"), converted, "-binary");
+            check("C converts NaNs: " + convert.output, convert.code == 0);
+            for (String input : new String[] { path("nan.sdds"), converted }) {
+                SDDSFile b = read(input);
+                for (int col = 0; col < 2; col++) {
+                    Object[] values = b.getColumnValues(col, 1, false);
+                    for (int row = 0; row < 2; row++) {
+                        double value = ((Number) values[row]).doubleValue();
+                        check("NaN sign " + input + " column " + col + " row " + row,
+                                Double.isNaN(value) && (Double.doubleToRawLongBits(value) < 0) == (row == 0));
+                    }
+                }
+            }
         }
 
         // Metadata changes cannot produce a file nobody can read.

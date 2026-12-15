@@ -296,6 +296,10 @@ $ make test-gui  # editor and plotter tests, which need xvfb-run
 
 `tests/fixtures/enums` is a copy of the fixtures shared by the C and C++ readers. When the SDDS toolkit is at `../SDDS/bin/Linux-x86_64` or in the directory named by `SDDS_BIN`, the tests also exchange files with the C programs in every encoding, in both directions. Otherwise those tests are skipped.
 
+On Apple silicon, `make test` also looks in `../SDDS/bin/Darwin-arm64`. For interchange with those C tools, the test process uses `SDDS_LONGDOUBLE_64BITS=1` (8-byte binary storage). To test the default 16-byte Java format separately, run `env -u SDDS_LONGDOUBLE_64BITS make test SDDS_BIN=`. The test setting does not change the installed applications.
+
+The macOS ASCII reader follows the native C scanner for incomplete floating-point tokens. For example, it reads `infin` as infinity and `0x` as zero. Use complete numbers for portable files. macOS C tools can print both signs of NaN as `nan`, so the interchange tests also verify the sign bits after a binary round trip.
+
 ---
 
 ## Project structure

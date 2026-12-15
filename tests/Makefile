@@ -5,6 +5,17 @@ BUILD=build
 CLASSES=$(BUILD)/classes
 LIBRARY=../javalib/SDDSedit.jar
 
+# Apple silicon C tools use the 8-byte longdouble layout. Limit that
+# setting to this test process and keep the normal Java layout otherwise.
+ifeq ($(shell uname -s)-$(shell uname -m),Darwin-arm64)
+ifneq ($(wildcard ../../SDDS/bin/Darwin-arm64/sddsconvert),)
+SDDS_BIN ?= $(abspath ../../SDDS/bin/Darwin-arm64)
+endif
+ifneq ($(strip $(SDDS_BIN)),)
+INTERCHANGE_ENV = SDDS_BIN="$(SDDS_BIN)" SDDS_LONGDOUBLE_64BITS=1
+endif
+endif
+
 .PHONY: test test-gui classes clean
 
 classes:
@@ -12,7 +23,7 @@ classes:
 	$(JAVAC) -classpath $(LIBRARY) -d $(CLASSES) SDDS6ConformanceTest.java SDDSedit/SDDSeditGuiTest.java
 
 test: classes test-plot
-	$(JAVA) -Dsdds.tests=. -classpath $(CLASSES):$(LIBRARY) SDDS6ConformanceTest
+	$(INTERCHANGE_ENV) $(JAVA) -Dsdds.tests=. -classpath $(CLASSES):$(LIBRARY) SDDS6ConformanceTest
 
 test-gui: classes test-plot-gui
 	xvfb-run -a -s "-screen 0 1280x800x24" $(JAVA) -Dsdds.tests=. -classpath $(CLASSES):$(LIBRARY) SDDS.java.SDDSedit.SDDSeditGuiTest
